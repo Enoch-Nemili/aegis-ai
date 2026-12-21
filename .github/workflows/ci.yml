@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          pip install ruff mypy
+          pip install fastapi uvicorn pydantic pydantic-settings openai tiktoken python-dotenv click rich
+      - name: Ruff lint
+        run: ruff check aegis/ tests/
+      - name: Ruff format check
+        run: ruff format --check aegis/ tests/
+      - name: Mypy type check
+        run: mypy aegis/
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          pip install fastapi uvicorn pydantic pydantic-settings openai tiktoken python-dotenv click rich
+          pip install pytest pytest-asyncio httpx coverage
+      - name: Run tests with coverage
+        run: |
+          PYTHONPATH=. coverage run -m pytest tests/ -v
+          coverage report --fail-under=80
