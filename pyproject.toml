@@ -45,6 +45,10 @@ dev = [
 [project.scripts]
 aegis = "aegis.cli:cli"
 
+# The distribution is named aegis-ai but the package directory is aegis/.
+[tool.hatch.build.targets.wheel]
+packages = ["aegis"]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 100
