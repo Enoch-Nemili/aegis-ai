@@ -505,6 +505,7 @@ async function animate(res, fast, id) {
       $('railfill').style.width = (100 * i) / (NODES.length - 1) + '%';
     }
     if (!fast && c) { el.classList.add('active'); await sleep(step * 0.55); }
+    if (id !== runId) return;
     el.classList.remove('active');
     if (!c) {
       el.classList.add('unreached');
@@ -517,6 +518,7 @@ async function animate(res, fast, id) {
     el.querySelector('.sc').textContent = skipped ? (direction === 'input' ? 'answers only' : 'no source') : 'risk ' + c.score.toFixed(2);
     if (c.verdict === 'block') { $('packet').style.opacity = '0'; stopped = true; }
     await sleep(step * 0.45);
+    if (id !== runId) return;
   }
   $('packet').style.opacity = '0';
   if (id === runId) showResult(res);
