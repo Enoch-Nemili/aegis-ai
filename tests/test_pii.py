@@ -79,6 +79,16 @@ class TestPIIRedaction:
         result = guardrail.transform(req.text, req)
         assert result == "Just a normal sentence"
 
+    def test_redact_credit_card_without_overlap(self, guardrail):
+        """A PHONE false positive inside a card number must not corrupt redaction."""
+        req = GuardrailRequest(text="Card: 4111 1111 1111 1111 thanks")
+        result = guardrail.check(req)
+        types = [e["entity_type"] for e in result.details["entities"]]
+        assert types == ["CREDIT_CARD"]
+        redacted = guardrail.transform(req.text, req)
+        assert redacted == "Card: [CREDIT_CARD_REDACTED] thanks"
+        assert "1111" not in redacted
+
 
 class TestPIIBlocking:
     def test_block_on_pii(self, blocking_guardrail):

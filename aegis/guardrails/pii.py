@@ -92,9 +92,17 @@ class PIIGuardrail(BaseGuardrail):
                         redacted=pat.redacted,
                     )
                 )
+        # Resolve overlaps: keep the longest match, drop anything inside it.
+        # e.g. a "PHONE" match inside a credit-card number is a false positive.
+        entities.sort(key=lambda e: e.end - e.start, reverse=True)
+        kept: list[PIIEntity] = []
+        for e in entities:
+            if all(e.end <= k.start or e.start >= k.end for k in kept):
+                kept.append(e)
+
         # Sort by position so redaction offsets stay consistent.
-        entities.sort(key=lambda e: e.start)
-        return entities
+        kept.sort(key=lambda e: e.start)
+        return kept
 
     def _redact(self, text: str, entities: list[PIIEntity]) -> str:
         """Replace each PII span in *text* with its redacted placeholder."""
