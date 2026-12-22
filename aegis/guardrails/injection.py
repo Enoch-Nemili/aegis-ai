@@ -115,12 +115,14 @@ class InjectionGuardrail(BaseGuardrail):
             signals.append("encoded_payload")
 
         if _looks_like_base64(request.text):
-            score += 0.35
+            # Instructions deliberately hidden in an encoding are almost never benign.
+            score += 0.6
             signals.append("base64_injection")
 
         # 4. Markdown/link injection
         if _MARKDOWN_INJECTION.search(request.text):
-            score += 0.3
+            # A javascript: link is a script-injection attempt, not a normal request.
+            score += 0.45
             signals.append("markdown_injection")
 
         # 5. Delimiter stuffing (attempt to escape context)

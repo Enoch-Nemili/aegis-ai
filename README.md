@@ -4,13 +4,13 @@
 
 [![CI](https://github.com/Enoch-Nemili/aegis-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/Enoch-Nemili/aegis-ai/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
-![Tests](https://img.shields.io/badge/tests-81%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-83%20passing-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-98%25-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
-### [▶ Try the live demo](https://enoch-nemili.github.io/aegis-ai/) — runs the real Python code in your browser, no install
+### [▶ Try the live demo](https://enoch-nemili.github.io/aegis-ai/) — watch a message travel through the guardrails, running the real Python code in your browser
 
-[![Aegis demo: a prompt-injection attack being blocked](docs/demo.png)](https://enoch-nemili.github.io/aegis-ai/)
+[![Aegis demo: a prompt-injection attack blocked at the second guardrail](docs/demo.png)](https://enoch-nemili.github.io/aegis-ai/)
 
 ## What it catches
 
@@ -162,7 +162,7 @@ Bugs I found while testing, each fixed with a regression test:
 
 - **Cross-request PII leak under concurrency.** The API shares one guardrail instance across a thread pool. PII stored its matches on the instance between `check()` and `transform()`, so an interleaved request could make another user's SSN pass through unredacted. All guardrails are now stateless; the rate limiter, the one component that must share state, is protected by a lock (50 concurrent requests, exactly 10 allowed at `rpm=10`).
 - **Overlapping matches corrupted redaction.** A phone pattern matched digits inside a card number, and two overlapping replacements leaked part of the card. Overlaps now resolve to the longest match.
-- **Injection scoring was miscalibrated.** Every phrase scored the same, so a blatant attack passed while "act as a tutor" scored identically. Phrases are now weighted by how reliably they signal an attack and matched on word boundaries.
+- **Injection scoring was miscalibrated.** Every phrase scored the same, so a blatant attack passed while "act as a tutor" scored identically, and instructions hidden in base64 scored just under the warning line. Phrases are now weighted by how reliably they signal an attack, matched on word boundaries, and hidden payloads weigh enough to block.
 - **Toxicity false positive.** "Kill all the bugs in my code" was flagged as hate speech; technical objects are now excluded.
 
 ## Design Decisions
@@ -198,7 +198,7 @@ aegis-ai/
 │   ├── config.py         # Environment-based configuration
 │   └── cli.py            # Click CLI
 ├── docs/                 # Live browser demo (GitHub Pages, Pyodide)
-├── tests/                # 81 tests across 8 test files, 98% coverage
+├── tests/                # 83 tests across 8 test files, 98% coverage
 ├── Dockerfile
 ├── docker-compose.yml
 └── .github/workflows/ci.yml
