@@ -68,7 +68,7 @@ class RateLimiter(BaseGuardrail):
     )
 
     def _get_user_id(self, request: GuardrailRequest) -> str:
-        return request.metadata.get("user_id", "anonymous")
+        return str(request.metadata.get("user_id", "anonymous"))
 
     def check(self, request: GuardrailRequest) -> CheckResult:
         user_id = self._get_user_id(request)
