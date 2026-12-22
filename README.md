@@ -112,7 +112,7 @@ from aegis.models import GuardrailRequest
 pipeline = (
     GuardrailPipeline(fail_fast=True)
     .add(PIIGuardrail(action="redact"))
-    .add(InjectionGuardrail(threshold=0.85))
+    .add(InjectionGuardrail(threshold=0.6))
     .add(ToxicityGuardrail(threshold=0.7))
 )
 
@@ -139,7 +139,7 @@ All settings are configurable via environment variables (prefix `AEGIS_`) or a `
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AEGIS_PII_ACTION` | `redact` | `"redact"` replaces PII, `"block"` rejects the request |
-| `AEGIS_INJECTION_THRESHOLD` | `0.85` | Risk score (0-1) above which injections are blocked |
+| `AEGIS_INJECTION_THRESHOLD` | `0.6` | Risk score (0-1) above which injections are blocked |
 | `AEGIS_TOXICITY_THRESHOLD` | `0.7` | Toxicity score above which content is blocked |
 | `AEGIS_RATE_LIMIT_RPM` | `60` | Max requests per minute per user |
 | `AEGIS_RATE_LIMIT_TPM` | `100000` | Max tokens per minute per user |

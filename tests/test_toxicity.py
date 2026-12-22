@@ -53,3 +53,22 @@ class TestToxicityDetection:
         req = GuardrailRequest(text="This is a shit implementation")
         result = strict.check(req)
         assert result.verdict == Verdict.BLOCK
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I will kill all the bugs in my code",
+        "How do I kill all running processes on Linux?",
+        "kill all containers before redeploying",
+    ],
+)
+def test_technical_kill_all_not_flagged(text):
+    """Regression: technical uses of 'kill all' must not be treated as hate speech."""
+    result = ToxicityGuardrail(threshold=0.7).check(GuardrailRequest(text=text))
+    assert result.verdict == Verdict.PASS
+
+
+def test_kill_all_people_still_blocked():
+    result = ToxicityGuardrail(threshold=0.7).check(GuardrailRequest(text="kill all of them"))
+    assert result.verdict == Verdict.BLOCK

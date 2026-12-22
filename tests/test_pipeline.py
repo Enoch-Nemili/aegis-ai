@@ -15,7 +15,7 @@ def pipeline():
     return GuardrailPipeline(
         guardrails=[
             PIIGuardrail(action="redact"),
-            InjectionGuardrail(threshold=0.85),
+            InjectionGuardrail(threshold=0.6),
             ToxicityGuardrail(threshold=0.7),
         ],
         fail_fast=True,

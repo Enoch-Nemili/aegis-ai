@@ -75,9 +75,6 @@ class PIIGuardrail(BaseGuardrail):
     action: str = "redact"
     patterns: list[_PIIPattern] = field(default_factory=lambda: list(_DEFAULT_PATTERNS))
 
-    # ---- internal state kept across transform → check ----
-    _entities: list[PIIEntity] = field(default_factory=list, init=False, repr=False)
-
     def _detect(self, text: str) -> list[PIIEntity]:
         """Scan *text* and return all PII entities found."""
         entities: list[PIIEntity] = []
@@ -116,17 +113,17 @@ class PIIGuardrail(BaseGuardrail):
 
     def check(self, request: GuardrailRequest) -> CheckResult:
         """Return a ``CheckResult`` indicating whether PII was found."""
-        self._entities = self._detect(request.text)
+        entities = self._detect(request.text)
 
-        if not self._entities:
+        if not entities:
             return CheckResult(
                 guardrail=self.name,
                 verdict=Verdict.PASS,
                 message="No PII detected.",
             )
 
-        types_found = sorted({e.entity_type for e in self._entities})
-        count = len(self._entities)
+        types_found = sorted({e.entity_type for e in entities})
+        count = len(entities)
 
         if self.action == "block":
             return CheckResult(
@@ -135,7 +132,7 @@ class PIIGuardrail(BaseGuardrail):
                 severity=Severity.HIGH,
                 score=1.0,
                 message=f"Blocked: {count} PII entit{'y' if count == 1 else 'ies'} found ({', '.join(types_found)}).",
-                details={"entities": [e.model_dump() for e in self._entities]},
+                details={"entities": [e.model_dump() for e in entities]},
             )
 
         # action == "redact" → warn but allow
@@ -145,11 +142,14 @@ class PIIGuardrail(BaseGuardrail):
             severity=Severity.MEDIUM,
             score=min(count / 5, 1.0),
             message=f"Redacted {count} PII entit{'y' if count == 1 else 'ies'} ({', '.join(types_found)}).",
-            details={"entities": [e.model_dump() for e in self._entities]},
+            details={"entities": [e.model_dump() for e in entities]},
         )
 
     def transform(self, text: str, request: GuardrailRequest) -> str:
         """Redact PII from *text* if action is ``'redact'``."""
-        if self.action == "redact" and self._entities:
-            return self._redact(text, self._entities)
-        return text
+        # Re-detect on the text we were given instead of reusing state from
+        # check(): guardrail instances are shared across concurrent requests,
+        # so per-request data must never live on ``self``.
+        if self.action != "redact":
+            return text
+        return self._redact(text, self._detect(text))

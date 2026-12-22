@@ -19,7 +19,7 @@ architecture without heavy dependencies.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from aegis.models.request import GuardrailRequest
 from aegis.models.results import CheckResult, Severity, Verdict
@@ -79,10 +79,9 @@ class HallucinationGuardrail(BaseGuardrail):
 
     name: str = "hallucination"
     similarity_threshold: float = 0.6
-    _claim_details: list[dict] = field(default_factory=list, init=False, repr=False)
 
     def check(self, request: GuardrailRequest) -> CheckResult:
-        self._claim_details = []
+        claim_details: list[dict] = []
 
         # Only meaningful on outputs with grounding context
         if request.direction != "output" or not request.context:
@@ -121,7 +120,7 @@ class HallucinationGuardrail(BaseGuardrail):
         for claim in claims:
             score = _claim_grounded(claim, context_token_set)
             grounded = score >= self.similarity_threshold
-            self._claim_details.append(
+            claim_details.append(
                 {"claim": claim, "grounding_score": round(score, 3), "grounded": grounded}
             )
             if not grounded:
@@ -144,7 +143,7 @@ class HallucinationGuardrail(BaseGuardrail):
                     "ngram_overlap": round(overlap_ratio, 3),
                     "claim_grounding": round(claim_score, 3),
                     "ungrounded_claims": ungrounded_claims,
-                    "claims": self._claim_details,
+                    "claims": claim_details,
                 },
             )
 
@@ -158,7 +157,7 @@ class HallucinationGuardrail(BaseGuardrail):
                 details={
                     "ngram_overlap": round(overlap_ratio, 3),
                     "claim_grounding": round(claim_score, 3),
-                    "claims": self._claim_details,
+                    "claims": claim_details,
                 },
             )
 

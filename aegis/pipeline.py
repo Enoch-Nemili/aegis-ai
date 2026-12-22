@@ -85,7 +85,6 @@ class GuardrailPipeline:
         )
 
         # Attach timing metadata
-        response.checks  # noqa: B018 — ensure list is materialised
         for check in response.checks:
             check.details.setdefault("pipeline_elapsed_ms", round(elapsed_ms, 2))
 

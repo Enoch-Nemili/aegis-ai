@@ -18,7 +18,7 @@ class Settings(BaseSettings):
 
     # Injection guardrail
     injection_enabled: bool = True
-    injection_threshold: float = 0.85
+    injection_threshold: float = 0.6
 
     # Toxicity guardrail
     toxicity_enabled: bool = True

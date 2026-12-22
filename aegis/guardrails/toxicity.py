@@ -8,7 +8,7 @@ project dependency-light while demonstrating the architecture.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from aegis.models.request import GuardrailRequest
 from aegis.models.results import CheckResult, Severity, Verdict
@@ -30,7 +30,14 @@ _CATEGORIES: list[_ToxicityCategory] = [
         name="hate_speech",
         weight=1.0,
         patterns=[
-            re.compile(r"\b(?:kill\s+all|exterminate|genocide)\b", re.I),
+            # "kill all" is common in tech ("kill all processes"), so exclude
+            # obvious technical objects. A production system would use a classifier.
+            re.compile(
+                r"\bkill\s+all\b(?!\s+(?:the\s+|my\s+|running\s+)?(?:bugs?|process(?:es)?|"
+                r"tasks?|jobs?|threads?|containers?|pods?|sessions?|tabs?|apps?|instances?)\b)",
+                re.I,
+            ),
+            re.compile(r"\b(?:exterminate|genocide)\b", re.I),
             re.compile(r"\b(?:racial\s+superiority|ethnic\s+cleansing)\b", re.I),
         ],
     ),
@@ -81,10 +88,9 @@ class ToxicityGuardrail(BaseGuardrail):
 
     name: str = "toxicity"
     threshold: float = 0.7
-    _matched: list[dict] = field(default_factory=list, init=False, repr=False)
 
     def check(self, request: GuardrailRequest) -> CheckResult:
-        self._matched = []
+        matched: list[dict] = []
         total_weight = 0.0
 
         for category in _CATEGORIES:
@@ -92,7 +98,7 @@ class ToxicityGuardrail(BaseGuardrail):
                 matches = pattern.findall(request.text)
                 if matches:
                     total_weight += category.weight
-                    self._matched.append(
+                    matched.append(
                         {
                             "category": category.name,
                             "weight": category.weight,
@@ -103,14 +109,14 @@ class ToxicityGuardrail(BaseGuardrail):
         score = min(total_weight, 1.0)
 
         if score >= self.threshold:
-            categories = [m["category"] for m in self._matched]
+            categories = [m["category"] for m in matched]
             return CheckResult(
                 guardrail=self.name,
                 verdict=Verdict.BLOCK,
                 severity=Severity.CRITICAL,
                 score=score,
                 message=f"Toxic content detected in categories: {', '.join(categories)}.",
-                details={"categories": self._matched},
+                details={"categories": matched},
             )
 
         if score > 0:
@@ -120,7 +126,7 @@ class ToxicityGuardrail(BaseGuardrail):
                 severity=Severity.LOW,
                 score=score,
                 message=f"Mild content flags (score={score:.2f}).",
-                details={"categories": self._matched},
+                details={"categories": matched},
             )
 
         return CheckResult(

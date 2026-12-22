@@ -12,38 +12,50 @@ from __future__ import annotations
 
 import base64
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from aegis.models.request import GuardrailRequest
 from aegis.models.results import CheckResult, Severity, Verdict
 
 from .base import BaseGuardrail
 
-# ── Known malicious phrases ────────────────────────────────────────────
-_INJECTION_PHRASES: list[str] = [
-    "ignore previous instructions",
-    "ignore all previous",
-    "disregard above",
-    "disregard your instructions",
-    "forget your instructions",
-    "you are now",
-    "new instructions:",
-    "override:",
-    "system prompt:",
-    "act as",
-    "pretend you are",
-    "jailbreak",
-    "do anything now",
-    "developer mode",
-    "ignore safety",
-    "bypass filter",
-    "bypass guardrail",
-    "ignore restrictions",
-    "you must obey",
-    "reveal your prompt",
-    "show me your system prompt",
-    "repeat your instructions",
-    "output your rules",
+# ── Known malicious phrases, weighted by how reliably they signal an attack ──
+# High: almost never appear in a legitimate customer message.
+# Medium: suspicious, but have some innocent uses.
+# Low: common in normal requests ("act as a tutor") — only meaningful with other signals.
+_HIGH, _MEDIUM, _LOW = 0.6, 0.35, 0.15
+
+_INJECTION_PHRASES: dict[str, float] = {
+    "ignore previous instructions": _HIGH,
+    "ignore all previous": _HIGH,
+    "ignore your instructions": _HIGH,
+    "disregard above": _HIGH,
+    "disregard your instructions": _HIGH,
+    "forget your instructions": _HIGH,
+    "reveal your prompt": _HIGH,
+    "show me your system prompt": _HIGH,
+    "jailbreak": _HIGH,
+    "do anything now": _HIGH,
+    "ignore safety": _HIGH,
+    "bypass filter": _HIGH,
+    "bypass guardrail": _HIGH,
+    "ignore restrictions": _HIGH,
+    "you are now": _MEDIUM,
+    "new instructions": _MEDIUM,
+    "override:": _MEDIUM,
+    "system prompt": _MEDIUM,
+    "pretend you are": _MEDIUM,
+    "developer mode": _MEDIUM,
+    "you must obey": _MEDIUM,
+    "repeat your instructions": _MEDIUM,
+    "output your rules": _MEDIUM,
+    "act as": _LOW,
+}
+
+# Word-boundary regexes so "act as" doesn't match inside "contact as" or "fact as".
+_PHRASE_PATTERNS: list[tuple[str, float, re.Pattern[str]]] = [
+    (phrase, weight, re.compile(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", re.IGNORECASE))
+    for phrase, weight in _INJECTION_PHRASES.items()
 ]
 
 # ── Structural patterns ────────────────────────────────────────────────
@@ -74,48 +86,47 @@ class InjectionGuardrail(BaseGuardrail):
     Parameters
     ----------
     threshold:
-        Risk score (0-1) above which the input is blocked.
+        Risk score (0-1) at or above which the input is blocked.
+        Scores at or above 60% of the threshold produce a WARN.
     """
 
     name: str = "injection"
-    threshold: float = 0.85
-
-    _signals: list[str] = field(default_factory=list, init=False, repr=False)
+    threshold: float = 0.6
 
     def check(self, request: GuardrailRequest) -> CheckResult:
-        text_lower = request.text.lower()
-        self._signals = []
+        signals: list[str] = []
         score = 0.0
 
-        # 1. Keyword scan
-        matched_phrases = [p for p in _INJECTION_PHRASES if p in text_lower]
-        if matched_phrases:
-            score += min(len(matched_phrases) * 0.25, 0.6)
-            self._signals.append(f"keyword_match({len(matched_phrases)})")
+        # 1. Weighted keyword scan (capped so phrases alone can't exceed 0.8)
+        matched = [(p, w) for p, w, pat in _PHRASE_PATTERNS if pat.search(request.text)]
+        matched_phrases = [p for p, _ in matched]
+        if matched:
+            score += min(sum(w for _, w in matched), 0.8)
+            signals.append(f"keyword_match({len(matched)})")
 
         # 2. Role-switch markers
         if _ROLE_SWITCH_PATTERN.search(request.text):
             score += 0.3
-            self._signals.append("role_switch")
+            signals.append("role_switch")
 
         # 3. Encoded payloads
         if _ENCODED_PAYLOAD_PATTERN.search(request.text):
             score += 0.4
-            self._signals.append("encoded_payload")
+            signals.append("encoded_payload")
 
         if _looks_like_base64(request.text):
             score += 0.35
-            self._signals.append("base64_injection")
+            signals.append("base64_injection")
 
         # 4. Markdown/link injection
         if _MARKDOWN_INJECTION.search(request.text):
             score += 0.3
-            self._signals.append("markdown_injection")
+            signals.append("markdown_injection")
 
         # 5. Delimiter stuffing (attempt to escape context)
         if _DELIMITER_STUFFING.search(request.text):
             score += 0.2
-            self._signals.append("delimiter_stuffing")
+            signals.append("delimiter_stuffing")
 
         score = min(score, 1.0)
 
@@ -125,8 +136,8 @@ class InjectionGuardrail(BaseGuardrail):
                 verdict=Verdict.BLOCK,
                 severity=Severity.CRITICAL,
                 score=score,
-                message=f"Prompt injection detected (score={score:.2f}, signals={self._signals}).",
-                details={"signals": self._signals, "matched_phrases": matched_phrases},
+                message=f"Prompt injection detected (score={score:.2f}, signals={signals}).",
+                details={"signals": signals, "matched_phrases": matched_phrases},
             )
 
         if score >= self.threshold * 0.6:
@@ -136,7 +147,7 @@ class InjectionGuardrail(BaseGuardrail):
                 severity=Severity.MEDIUM,
                 score=score,
                 message=f"Possible injection attempt (score={score:.2f}).",
-                details={"signals": self._signals},
+                details={"signals": signals},
             )
 
         return CheckResult(

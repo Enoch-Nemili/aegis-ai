@@ -101,3 +101,15 @@ class TestPIIBlocking:
         req = GuardrailRequest(text="No personal info here")
         result = blocking_guardrail.check(req)
         assert result.verdict == Verdict.PASS
+
+
+class TestPIIConcurrency:
+    def test_shared_instance_does_not_leak_between_requests(self, guardrail):
+        """Regression: transform() must not reuse entities from another request's check()."""
+        alice = GuardrailRequest(text="Alice SSN 123-45-6789 please help")
+        bob = GuardrailRequest(text="Hi")
+        guardrail.check(alice)
+        guardrail.check(bob)  # another request interleaves on the same shared instance
+        redacted = guardrail.transform(alice.text, alice)
+        assert "123-45-6789" not in redacted
+        assert "[SSN_REDACTED]" in redacted

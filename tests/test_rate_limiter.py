@@ -79,3 +79,14 @@ class TestRateLimiting:
         result = guardrail.check(req)
         assert result.verdict == Verdict.PASS
         assert result.details["user_id"] == "anonymous"
+
+
+def test_concurrent_requests_respect_rpm_limit():
+    """Regression: 50 simultaneous requests must not exceed rpm=10."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    limiter = RateLimiter(rpm=10, tpm=1_000_000)
+    req = GuardrailRequest(text="hello", metadata={"user_id": "burst"})
+    with ThreadPoolExecutor(max_workers=50) as pool:
+        verdicts = list(pool.map(lambda _: limiter.check(req).verdict, range(50)))
+    assert verdicts.count(Verdict.PASS) == 10

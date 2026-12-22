@@ -10,6 +10,7 @@ runaway API costs and ensure fair resource allocation across users.
 
 from __future__ import annotations
 
+import threading
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -66,64 +67,69 @@ class RateLimiter(BaseGuardrail):
     _windows: dict[str, _UserWindow] = field(
         default_factory=lambda: defaultdict(_UserWindow), init=False, repr=False
     )
+    # The API serves requests from a thread pool, so the read-check-record
+    # sequence below must be atomic or two requests can both slip under the limit.
+    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
     def _get_user_id(self, request: GuardrailRequest) -> str:
         return str(request.metadata.get("user_id", "anonymous"))
 
     def check(self, request: GuardrailRequest) -> CheckResult:
-        user_id = self._get_user_id(request)
-        window = self._windows[user_id]
-        estimated_tokens = _estimate_tokens(request.text)
+        with self._lock:
+            user_id = self._get_user_id(request)
+            window = self._windows[user_id]
+            estimated_tokens = _estimate_tokens(request.text)
 
-        current_rpm = window.requests_in_window()
-        current_tpm = window.tokens_in_window()
+            current_rpm = window.requests_in_window()
+            current_tpm = window.tokens_in_window()
 
-        violations: list[str] = []
+            violations: list[str] = []
 
-        if current_rpm >= self.rpm:
-            violations.append(
-                f"RPM limit exceeded: {current_rpm}/{self.rpm} requests in the last minute."
-            )
+            if current_rpm >= self.rpm:
+                violations.append(
+                    f"RPM limit exceeded: {current_rpm}/{self.rpm} requests in the last minute."
+                )
 
-        if current_tpm + estimated_tokens > self.tpm:
-            violations.append(
-                f"TPM limit would be exceeded: {current_tpm + estimated_tokens:,}/{self.tpm:,} tokens."
-            )
+            if current_tpm + estimated_tokens > self.tpm:
+                violations.append(
+                    f"TPM limit would be exceeded: {current_tpm + estimated_tokens:,}/{self.tpm:,} tokens."
+                )
 
-        if violations:
+            if violations:
+                return CheckResult(
+                    guardrail=self.name,
+                    verdict=Verdict.BLOCK,
+                    severity=Severity.MEDIUM,
+                    score=1.0,
+                    message=f"Rate limit exceeded for user '{user_id}': {'; '.join(violations)}",
+                    details={
+                        "user_id": user_id,
+                        "current_rpm": current_rpm,
+                        "current_tpm": current_tpm,
+                        "estimated_tokens": estimated_tokens,
+                        "violations": violations,
+                    },
+                )
+
+            # Record this request
+            window.add_request(estimated_tokens)
+
             return CheckResult(
                 guardrail=self.name,
-                verdict=Verdict.BLOCK,
-                severity=Severity.MEDIUM,
-                score=1.0,
-                message=f"Rate limit exceeded for user '{user_id}': {'; '.join(violations)}",
+                verdict=Verdict.PASS,
+                score=max(current_rpm / self.rpm, current_tpm / self.tpm),
+                message=f"Rate OK (RPM: {current_rpm + 1}/{self.rpm}, TPM: {current_tpm + estimated_tokens:,}/{self.tpm:,}).",
                 details={
                     "user_id": user_id,
-                    "current_rpm": current_rpm,
-                    "current_tpm": current_tpm,
-                    "estimated_tokens": estimated_tokens,
-                    "violations": violations,
+                    "current_rpm": current_rpm + 1,
+                    "current_tpm": current_tpm + estimated_tokens,
                 },
             )
 
-        # Record this request
-        window.add_request(estimated_tokens)
-
-        return CheckResult(
-            guardrail=self.name,
-            verdict=Verdict.PASS,
-            score=max(current_rpm / self.rpm, current_tpm / self.tpm),
-            message=f"Rate OK (RPM: {current_rpm + 1}/{self.rpm}, TPM: {current_tpm + estimated_tokens:,}/{self.tpm:,}).",
-            details={
-                "user_id": user_id,
-                "current_rpm": current_rpm + 1,
-                "current_tpm": current_tpm + estimated_tokens,
-            },
-        )
-
     def reset(self, user_id: str | None = None) -> None:
         """Reset rate-limit windows. If *user_id* is None, reset all."""
-        if user_id:
-            self._windows.pop(user_id, None)
-        else:
-            self._windows.clear()
+        with self._lock:
+            if user_id:
+                self._windows.pop(user_id, None)
+            else:
+                self._windows.clear()
