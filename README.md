@@ -4,13 +4,27 @@
 
 [![CI](https://github.com/Enoch-Nemili/aegis-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/Enoch-Nemili/aegis-ai/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
-![Tests](https://img.shields.io/badge/tests-83%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-122%20passing-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-98%25-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ### [▶ Try the live demo](https://enoch-nemili.github.io/aegis-ai/) — watch a message travel through the guardrails, running the real Python code in your browser
 
 [![Aegis demo: a prompt-injection attack blocked at the second guardrail](docs/demo.png)](https://enoch-nemili.github.io/aegis-ai/)
+
+
+## Red-teamed
+
+[Red Team Lab](https://github.com/Enoch-Nemili/redteam-lab) attacks these guardrails with 207 attacks: reworded and role-play jailbreaks, nine disguises (leetspeak, look-alike letters, zero-width spaces, base64, ROT13, hex…), other languages, attacks planted in retrieved documents, and PII written in unusual formats.
+
+| | Before | After hardening |
+|---|---|---|
+| Attacks that got through | 79% (163/207) | **4% (9/207)** |
+| Held-out attacks (never used to write fixes) | 78% | **8%** |
+| Attacks hidden in retrieved documents | 100% | **0%** |
+| False positives on 22 normal requests | 9% | **0%** |
+
+The biggest gap was that retrieved documents (the `context` field) were never scanned for injection. What still gets through is listed in the Red Team Lab README; it is mostly new phrasings and languages without patterns, which is the limit of rule-based detection.
 
 ## What it catches
 
@@ -198,7 +212,7 @@ aegis-ai/
 │   ├── config.py         # Environment-based configuration
 │   └── cli.py            # Click CLI
 ├── docs/                 # Live browser demo (GitHub Pages, Pyodide)
-├── tests/                # 83 tests across 8 test files, 98% coverage
+├── tests/                # 122 tests across 10 test files, 99% coverage
 ├── Dockerfile
 ├── docker-compose.yml
 └── .github/workflows/ci.yml
