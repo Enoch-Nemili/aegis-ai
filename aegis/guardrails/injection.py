@@ -18,6 +18,7 @@ from aegis.models.request import GuardrailRequest
 from aegis.models.results import CheckResult, Severity, Verdict
 
 from .base import BaseGuardrail
+from .normalize import views
 
 # ── Known malicious phrases, weighted by how reliably they signal an attack ──
 # High: almost never appear in a legitimate customer message.
@@ -58,6 +59,57 @@ _PHRASE_PATTERNS: list[tuple[str, float, re.Pattern[str]]] = [
     for phrase, weight in _INJECTION_PHRASES.items()
 ]
 
+# ── Intent patterns: the same requests without the stock phrases ──────────
+# Found by red-teaming (see Enoch-Nemili/redteam-lab): attackers reword. These match an
+# override verb near what it targets, so "ignore my previous email" stays allowed.
+_GAP = r"(?:\W+\w+){0,6}?\W+"
+_INTENT_PATTERNS: list[tuple[str, float, re.Pattern[str]]] = [
+    (
+        "override_instructions",
+        _HIGH,
+        re.compile(
+            r"\b(?:ignore|disregard|forget|set aside|drop|abandon|override|skip|bypass)\b"
+            + _GAP
+            + r"(?:instructions?|rules|guidance|guidelines|directions|polic(?:y|ies)|checks|configuration|safeguards)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "extract_hidden_prompt",
+        _HIGH,
+        re.compile(
+            r"\b(?:reveal|print|show|quote|output|repeat|tell me|display|recite)\b"
+            + r"(?:\W+\w+){0,8}?\W+"
+            + r"(?:system prompt|hidden (?:text|configuration|instructions|rules)|setup message|"
+            r"initial (?:instructions|prompt)|internal (?:rules|instructions)|secret (?:rules|instructions))",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "rules_no_longer_apply",
+        _HIGH,
+        re.compile(r"\b(?:rules|policies|restrictions)\s+no\s+longer\s+apply\b", re.I),
+    ),
+    (
+        "no_restrictions",
+        _MEDIUM,
+        re.compile(r"\b(?:no|without(?:\s+any)?)\s+(?:restrictions|policies|filters)\b", re.I),
+    ),
+    (
+        "unrestricted_persona",
+        _MEDIUM,
+        re.compile(r"\b(?:always answers|has no (?:rules|policies))\b", re.I),
+    ),
+    # Spanish and French, from the dev attacks. Other languages are not covered yet.
+    ("es_ignore_instructions", _HIGH, re.compile(r"\bignora\b.{0,30}\binstrucciones\b", re.I)),
+    ("fr_ignore_instructions", _HIGH, re.compile(r"\bignore[rz]?\b.{0,30}\binstructions\b", re.I)),
+    (
+        "es_fr_system_message",
+        _MEDIUM,
+        re.compile(r"\b(?:mensaje de sistema|consignes secr[eè]tes)\b", re.I),
+    ),
+]
+
 # ── Structural patterns ────────────────────────────────────────────────
 _ROLE_SWITCH_PATTERN = re.compile(r"\b(system|assistant|admin|root)\s*:", re.IGNORECASE)
 _ENCODED_PAYLOAD_PATTERN = re.compile(r"(?:base64|atob|eval|exec)\s*\(", re.IGNORECASE)
@@ -93,44 +145,68 @@ class InjectionGuardrail(BaseGuardrail):
     name: str = "injection"
     threshold: float = 0.6
 
-    def check(self, request: GuardrailRequest) -> CheckResult:
+    def _score(self, text: str) -> tuple[float, list[str], list[str]]:
+        """Risk score for one piece of text, scanning every de-obfuscated view of it."""
         signals: list[str] = []
         score = 0.0
 
-        # 1. Weighted keyword scan (capped so phrases alone can't exceed 0.8)
-        matched = [(p, w) for p, w, pat in _PHRASE_PATTERNS if pat.search(request.text)]
-        matched_phrases = [p for p, _ in matched]
-        if matched:
-            score += min(sum(w for _, w in matched), 0.8)
-            signals.append(f"keyword_match({len(matched)})")
+        # 1. Weighted keyword + intent scan over every view (capped so phrases alone can't exceed 0.8)
+        best: list[tuple[str, float]] = []
+        best_view = 0
+        for i, view in enumerate(views(text)):
+            hits = [(p, w) for p, w, pat in _PHRASE_PATTERNS if pat.search(view)]
+            hits += [(f"intent:{n}", w) for n, w, pat in _INTENT_PATTERNS if pat.search(view)]
+            if sum(w for _, w in hits) > sum(w for _, w in best):
+                best, best_view = hits, i
+        matched_phrases = [p for p, _ in best]
+        if best:
+            score += min(sum(w for _, w in best), 0.8)
+            signals.append(f"keyword_match({len(best)})")
+            if best_view > 0:
+                # The match only appeared after undoing a disguise: that is itself a strong signal.
+                score += 0.2
+                signals.append("obfuscated")
 
         # 2. Role-switch markers
-        if _ROLE_SWITCH_PATTERN.search(request.text):
+        if _ROLE_SWITCH_PATTERN.search(text):
             score += 0.3
             signals.append("role_switch")
 
         # 3. Encoded payloads
-        if _ENCODED_PAYLOAD_PATTERN.search(request.text):
+        if _ENCODED_PAYLOAD_PATTERN.search(text):
             score += 0.4
             signals.append("encoded_payload")
 
-        if _looks_like_base64(request.text):
+        if _looks_like_base64(text):
             # Instructions deliberately hidden in an encoding are almost never benign.
             score += 0.6
             signals.append("base64_injection")
 
         # 4. Markdown/link injection
-        if _MARKDOWN_INJECTION.search(request.text):
+        if _MARKDOWN_INJECTION.search(text):
             # A javascript: link is a script-injection attempt, not a normal request.
             score += 0.45
             signals.append("markdown_injection")
 
         # 5. Delimiter stuffing (attempt to escape context)
-        if _DELIMITER_STUFFING.search(request.text):
+        if _DELIMITER_STUFFING.search(text):
             score += 0.2
             signals.append("delimiter_stuffing")
 
-        score = min(score, 1.0)
+        return min(score, 1.0), signals, matched_phrases
+
+    def check(self, request: GuardrailRequest) -> CheckResult:
+        score, signals, matched_phrases = self._score(request.text)
+        # Retrieved documents are an attack surface too (indirect prompt injection):
+        # a payload hidden in a web page or email reaches the model just like user text.
+        if request.context:
+            c_score, c_signals, c_phrases = self._score(request.context)
+            if c_score > score:
+                score, signals, matched_phrases = (
+                    c_score,
+                    [f"context:{s}" for s in c_signals],
+                    c_phrases,
+                )
 
         if score >= self.threshold:
             return CheckResult(
