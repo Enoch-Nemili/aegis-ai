@@ -1,4 +1,15 @@
+<!-- top -->
+<a href="https://enoch-nemili.github.io/aegis-ai/"><img src="docs/social-preview.png" alt="Aegis AI" width="100%"></a>
+
 # Aegis AI
+
+Guardrails for AI apps. It checks every message going in and every answer coming out for personal data, attacks and made-up facts.
+
+**Result:** after hardening, 4% of 207 attacks get through, down from 79%.
+
+**[Open the website](https://enoch-nemili.github.io/aegis-ai/)** · [All my projects](https://enoch-nemili.github.io/)
+
+---
 
 **A guardrails layer for LLM apps.** Aegis screens every message on the way into a language model and every answer on the way out, catching leaked personal data, prompt-injection attacks, toxic content and made-up facts before they reach the model or the customer.
 
