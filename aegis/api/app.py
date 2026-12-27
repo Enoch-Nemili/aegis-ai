@@ -16,7 +16,7 @@ def create_app() -> FastAPI:
             "prompt-injection defense, toxicity filtering, hallucination "
             "detection, output validation, and rate limiting."
         ),
-        version="0.1.0",
+        version="1.1.0",
     )
     app.include_router(router, prefix="/api/v1")
 
