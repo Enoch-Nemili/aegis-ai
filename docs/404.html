@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found · Aegis AI</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1b0f0a">
+<style>
+*{box-sizing:border-box;margin:0}
+body{min-height:100vh;display:grid;place-items:center;padding:32px;background:#1b0f0a;color:#f5f5f2;font:18px/1.6 system-ui,sans-serif;overflow:hidden}
+main{max-width:34rem;position:relative}
+svg{width:112px;height:112px;transition:transform .2s ease-out;overflow:visible}
+svg *{stroke-dasharray:240;stroke-dashoffset:240;animation:draw 1.6s ease-out .1s forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+h1{font-size:clamp(2rem,7vw,3.4rem);line-height:1.08;margin:20px 0 12px;letter-spacing:-.02em;text-wrap:balance}
+nav{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;margin-top:28px}
+a{color:inherit;text-underline-offset:4px}
+.go{background:#e8834c;color:#111;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600}
+a:focus-visible{outline:3px solid #e8834c;outline-offset:4px}
+@media (prefers-reduced-motion:reduce){svg *{animation:none;stroke-dashoffset:0}svg{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<svg id="mark" viewBox="0 0 64 64" aria-hidden="true"><g fill='none' stroke='#e8834c' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'><path d='M32 9l20 7v15c0 13-9 20-20 25-11-5-20-12-20-25V16z'/><path d='M32 20v24M22 30h20'/></g></svg>
+<h1>The shield stopped this one</h1>
+<p>There's no page at this address.</p>
+<nav><a class="go" href="https://enoch-nemili.github.io/aegis-ai/">Go to Aegis AI</a><a class="quiet" href="https://enoch-nemili.github.io/">All my projects</a></nav>
+</main>
+<script>
+// The mark leans towards the pointer.
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) addEventListener("pointermove", e => {
+  const m = document.getElementById("mark"), b = m.getBoundingClientRect();
+  const x = (e.clientX - b.x - b.width / 2) / innerWidth, y = (e.clientY - b.y - b.height / 2) / innerHeight;
+  m.style.transform = `perspective(400px) rotateY(${x * 50}deg) rotateX(${-y * 50}deg)`;
+});
+</script>
+</body>
+</html>
